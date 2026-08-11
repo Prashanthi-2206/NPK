@@ -1,0 +1,9 @@
+streamlit
+plotly
+fpdf2
+scikit-learn
+joblib
+pandas
+numpy
+imbalanced-learn
+pyngrok
