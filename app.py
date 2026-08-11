@@ -293,7 +293,13 @@ def history_page():
         color = {"High Risk": "#dc3545", "Moderate Risk": "#ffc107", "Low Risk": "#28a745"}.get(val, "")
         return f"background-color: {color}; color: white" if color else ""
 
-    st.dataframe(df.style.applymap(color_status, subset=["Status"]), use_container_width=True)
+   styler = df.style
+   if hasattr(styler, "map"):
+       styler = styler.map(color_status, subset=["Status"])
+   else:
+       styler = styler.applymap(color_status, subset=["Status"])
+
+   st.dataframe(styler, use_container_width=True)
 
 
 # ---------------------------------------------------------------------
