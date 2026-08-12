@@ -13,8 +13,7 @@ import plotly.graph_objects as go
 
 from database import (
     init_db, create_user, verify_user,
-    save_prediction, get_history, get_summary_stats,
-    save_symptom_check, get_symptom_history
+    save_prediction, get_history, get_summary_stats
 )
 from pdf_report import generate_pdf_report
 
@@ -126,14 +125,11 @@ def dashboard_page():
     col3.metric("Last Screening", stats["last_screening"][:16] if stats["last_screening"] != "No screenings yet" else "—")
 
     st.write("")
-    c1, c2, c3 = st.columns(3)
+    c1, c2 = st.columns(2)
     if c1.button("🧠 New Prediction", use_container_width=True):
         st.session_state.page = "predict"
         st.rerun()
-    if c2.button("🚨 Symptom Checker", use_container_width=True):
-        st.session_state.page = "symptoms"
-        st.rerun()
-    if c3.button("📋 View History", use_container_width=True):
+    if c2.button("📋 View History", use_container_width=True):
         st.session_state.page = "history"
         st.rerun()
 
@@ -276,67 +272,6 @@ def result_page():
 
 
 # ---------------------------------------------------------------------
-# BE-FAST SYMPTOM CHECKER PAGE (acute screening, rule-based — not ML)
-# ---------------------------------------------------------------------
-def symptom_checker_page():
-    st.title("🚨 Stroke Symptom Checker (BE-FAST)")
-    st.caption("For suspected stroke happening RIGHT NOW — not a long-term risk score.")
-
-    if st.button("← Back to Dashboard"):
-        st.session_state.page = "dashboard"
-        st.rerun()
-
-    patient_name = st.text_input("Patient Name", key="symptom_patient_name")
-
-    st.markdown("**Check any symptoms currently present:**")
-    balance_loss = st.checkbox("🧍 Balance — sudden loss of balance or coordination")
-    vision_change = st.checkbox("👁️ Eyes — sudden blurred, double, or lost vision")
-    face_drooping = st.checkbox("😐 Face — one side of the face droops or feels numb")
-    arm_weakness = st.checkbox("💪 Arm — one arm is weak, numb, or drifts downward")
-    speech_difficulty = st.checkbox("🗣️ Speech — slurred speech or trouble speaking/understanding")
-
-    symptoms = {
-        "Balance loss": balance_loss,
-        "Vision change": vision_change,
-        "Face drooping": face_drooping,
-        "Arm weakness": arm_weakness,
-        "Speech difficulty": speech_difficulty,
-    }
-    symptom_count = sum(symptoms.values())
-
-    if st.button("Check Symptoms", use_container_width=True):
-        if symptom_count > 0:
-            result = "EMERGENCY"
-            st.error(
-                f"🚨 **{symptom_count} stroke symptom(s) detected.** "
-                "**Time = Time (T) — call emergency services immediately.** "
-                "Note the time symptoms started; this affects treatment options."
-            )
-            present = [name for name, val in symptoms.items() if val]
-            st.markdown("**Symptoms present:** " + ", ".join(present))
-        else:
-            result = "No acute symptoms"
-            st.success(
-                "✅ No BE-FAST symptoms currently reported. "
-                "This does not rule out stroke risk long-term — use the "
-                "Risk Assessment page for that."
-            )
-
-        save_symptom_check({
-            "username": st.session_state.username,
-            "patient_name": patient_name or "Unnamed",
-            "face_drooping": face_drooping,
-            "arm_weakness": arm_weakness,
-            "speech_difficulty": speech_difficulty,
-            "balance_loss": balance_loss,
-            "vision_change": vision_change,
-            "symptom_count": symptom_count,
-            "result": result,
-        })
-        st.info("This check has been logged to history.")
-
-
-# ---------------------------------------------------------------------
 # HISTORY PAGE
 # ---------------------------------------------------------------------
 def history_page():
@@ -358,13 +293,7 @@ def history_page():
         color = {"High Risk": "#dc3545", "Moderate Risk": "#ffc107", "Low Risk": "#28a745"}.get(val, "")
         return f"background-color: {color}; color: white" if color else ""
 
-    styler = df.style
-    if hasattr(styler, "map"):
-        styler = styler.map(color_status, subset=["Status"])
-    else:
-        styler = styler.applymap(color_status, subset=["Status"])
-
-    st.dataframe(styler, use_container_width=True)
+    st.dataframe(df.style.applymap(color_status, subset=["Status"]), use_container_width=True)
 
 
 # ---------------------------------------------------------------------
@@ -383,8 +312,6 @@ else:
     page = st.session_state.page
     if page == "dashboard":
         dashboard_page()
-    elif page == "symptoms":
-        symptom_checker_page()
     elif page == "predict":
         predict_page()
     elif page == "result":
