@@ -3,7 +3,7 @@ plotly
 fpdf2
 scikit-learn
 joblib
-pandas>=2.1
+pandas
 numpy
 imbalanced-learn
-psycopg2-binary
+pyngrok
