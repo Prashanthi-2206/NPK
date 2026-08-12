@@ -1,18 +1,17 @@
 """
 database.py
-Handles all database operations: user accounts and prediction history.
-Uses Postgres (Supabase) instead of local SQLite so data survives
-Streamlit Cloud container restarts.
+Handles all SQLite operations: user accounts and prediction history.
 """
 
+import sqlite3
 import hashlib
 from datetime import datetime
-import psycopg2
-import streamlit as st
+
+DB_PATH = "stroke_app.db"
 
 
 def get_connection():
-    return psycopg2.connect(st.secrets["DB_URL"])
+    return sqlite3.connect(DB_PATH, check_same_thread=False)
 
 
 def init_db():
@@ -22,7 +21,7 @@ def init_db():
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS users (
-            id SERIAL PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             created_at TEXT NOT NULL
@@ -31,7 +30,7 @@ def init_db():
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS predictions (
-            id SERIAL PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL,
             patient_name TEXT,
             age INTEGER,
@@ -50,60 +49,8 @@ def init_db():
         )
     """)
 
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS symptom_checks (
-            id SERIAL PRIMARY KEY,
-            username TEXT NOT NULL,
-            patient_name TEXT,
-            face_drooping BOOLEAN,
-            arm_weakness BOOLEAN,
-            speech_difficulty BOOLEAN,
-            balance_loss BOOLEAN,
-            vision_change BOOLEAN,
-            symptom_count INTEGER,
-            result TEXT,
-            created_at TEXT NOT NULL
-        )
-    """)
-
     conn.commit()
-    cur.close()
     conn.close()
-
-
-def save_symptom_check(data: dict):
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO symptom_checks (
-            username, patient_name, face_drooping, arm_weakness,
-            speech_difficulty, balance_loss, vision_change,
-            symptom_count, result, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """, (
-        data["username"], data["patient_name"], data["face_drooping"],
-        data["arm_weakness"], data["speech_difficulty"], data["balance_loss"],
-        data["vision_change"], data["symptom_count"], data["result"],
-        datetime.now().isoformat()
-    ))
-    conn.commit()
-    cur.close()
-    conn.close()
-
-
-def get_symptom_history(username: str):
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT patient_name, symptom_count, result, created_at
-        FROM symptom_checks
-        WHERE username = %s
-        ORDER BY created_at DESC
-    """, (username,))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
-    return rows
 
 
 def hash_password(password: str) -> str:
@@ -111,33 +58,27 @@ def hash_password(password: str) -> str:
 
 
 def create_user(username: str, password: str) -> bool:
-    username = username.strip()
-    password = password.strip()
+    """Returns True if user created, False if username already exists."""
     conn = get_connection()
     cur = conn.cursor()
     try:
         cur.execute(
-            "INSERT INTO users (username, password_hash, created_at) VALUES (%s, %s, %s)",
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
             (username, hash_password(password), datetime.now().isoformat())
         )
         conn.commit()
         return True
-    except psycopg2.errors.UniqueViolation:
-        conn.rollback()
+    except sqlite3.IntegrityError:
         return False
     finally:
-        cur.close()
         conn.close()
 
 
 def verify_user(username: str, password: str) -> bool:
-    username = username.strip()
-    password = password.strip()
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT password_hash FROM users WHERE username = %s", (username,))
+    cur.execute("SELECT password_hash FROM users WHERE username = ?", (username,))
     row = cur.fetchone()
-    cur.close()
     conn.close()
     if row is None:
         return False
@@ -152,7 +93,7 @@ def save_prediction(data: dict):
             username, patient_name, age, gender, hypertension, heart_disease,
             ever_married, work_type, residence_type, avg_glucose_level, bmi,
             smoking_status, risk_probability, risk_label, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         data["username"], data["patient_name"], data["age"], data["gender"],
         data["hypertension"], data["heart_disease"], data["ever_married"],
@@ -161,7 +102,6 @@ def save_prediction(data: dict):
         data["risk_label"], datetime.now().isoformat()
     ))
     conn.commit()
-    cur.close()
     conn.close()
 
 
@@ -171,11 +111,10 @@ def get_history(username: str):
     cur.execute("""
         SELECT patient_name, age, gender, risk_probability, risk_label, created_at
         FROM predictions
-        WHERE username = %s
+        WHERE username = ?
         ORDER BY created_at DESC
     """, (username,))
     rows = cur.fetchall()
-    cur.close()
     conn.close()
     return rows
 
@@ -183,19 +122,18 @@ def get_history(username: str):
 def get_summary_stats(username: str):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM predictions WHERE username = %s", (username,))
+    cur.execute("SELECT COUNT(*) FROM predictions WHERE username = ?", (username,))
     total = cur.fetchone()[0]
     cur.execute(
-        "SELECT COUNT(*) FROM predictions WHERE username = %s AND risk_label = 'High Risk'",
+        "SELECT COUNT(*) FROM predictions WHERE username = ? AND risk_label = 'High Risk'",
         (username,)
     )
     high_risk = cur.fetchone()[0]
     cur.execute(
-        "SELECT created_at FROM predictions WHERE username = %s ORDER BY created_at DESC LIMIT 1",
+        "SELECT created_at FROM predictions WHERE username = ? ORDER BY created_at DESC LIMIT 1",
         (username,)
     )
     row = cur.fetchone()
     last_screen = row[0] if row else "No screenings yet"
-    cur.close()
     conn.close()
     return {"total": total, "high_risk": high_risk, "last_screening": last_screen}
